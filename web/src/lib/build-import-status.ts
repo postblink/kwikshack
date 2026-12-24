@@ -25,7 +25,7 @@ export interface CodeVerificationDisplay {
 	description: string;
 }
 
-export type RequirementKey = 'factionMismatch' | 'missingRooms' | 'missingBudgets' | 'missingDecor' | 'none';
+export type RequirementKey = 'factionMismatch' | 'missingRooms' | 'missingBudgets' | 'missingDecor' | 'other' | 'none';
 
 export interface RequirementNote {
 	key: RequirementKey;
@@ -94,6 +94,18 @@ const REQUIREMENT_NOTES: Record<(typeof REQUIREMENT_FLAGS)[number], RequirementN
 	missingDecor: { key: 'missingDecor', label: 'Missing decor (not a blocker)', tone: 'caution' }
 };
 
+// Bit values the addon decodes `rawFlags` with (addon/BlueprintManifest.lua).
+const REQUIREMENT_BITS: Record<(typeof REQUIREMENT_FLAGS)[number], number> = {
+	missingBudgets: 1,
+	missingRooms: 2,
+	missingDecor: 8,
+	factionMismatch: 32
+};
+
+// A saved flag this code cannot name. It may or may not be a blocker, so it is
+// shown as a caution and it withholds the "No blockers saved" note.
+const OTHER_FLAGS_NOTE: RequirementNote = { key: 'other', label: 'Other requirement flags saved', tone: 'caution' };
+
 const NO_BLOCKERS_NOTE: RequirementNote = { key: 'none', label: 'No blockers saved', tone: 'neutral' };
 
 const REQUIREMENTS_SAVED_DESCRIPTION =
@@ -116,9 +128,23 @@ export function savedRequirements(blockingRequirements: unknown): SavedRequireme
 		return { saved: false, label: 'No requirements saved', description: REQUIREMENTS_NOT_SAVED_DESCRIPTION, notes: [] };
 	}
 
-	const notes = REQUIREMENT_FLAGS.filter((key) => flags[key] === true).map((key) => REQUIREMENT_NOTES[key]);
+	// `rawFlags` is the bitmask the booleans were decoded from. A record can
+	// carry it without the booleans, or with bits no boolean covers, so it is
+	// read too: a flag counts as set when either form says so.
+	const rawFlags = typeof flags.rawFlags === 'number' ? flags.rawFlags : null;
+	const rawFlagsReadable = rawFlags !== null && Number.isSafeInteger(rawFlags) && rawFlags >= 0;
+	const rawBit = (bit: number) => rawFlagsReadable && Math.floor(rawFlags / bit) % 2 === 1;
+	const unnamedBits = rawFlagsReadable
+		? REQUIREMENT_FLAGS.reduce((rest, key) => (rawBit(REQUIREMENT_BITS[key]) ? rest - REQUIREMENT_BITS[key] : rest), rawFlags)
+		: 0;
+
+	const notes = REQUIREMENT_FLAGS.filter((key) => flags[key] === true || rawBit(REQUIREMENT_BITS[key])).map(
+		(key) => REQUIREMENT_NOTES[key]
+	);
+	const otherFlags = rawFlags !== null && (!rawFlagsReadable || unnamedBits !== 0);
+	if (otherFlags) notes.push(OTHER_FLAGS_NOTE);
 	// Missing decor never blocked an import, so it does not count as a blocker.
-	if (!notes.some((note) => note.tone === 'negative')) notes.push(NO_BLOCKERS_NOTE);
+	if (!otherFlags && !notes.some((note) => note.tone === 'negative')) notes.push(NO_BLOCKERS_NOTE);
 	return { saved: true, label: 'Requirements saved', description: REQUIREMENTS_SAVED_DESCRIPTION, notes };
 }
 

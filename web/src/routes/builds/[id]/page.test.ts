@@ -133,6 +133,16 @@ describe('build page: positive styling follows code verification only', () => {
 			{ tone: 'caution', text: 'Missing decor (not a blocker)' }
 		]);
 	});
+
+	it('does not say "No blockers saved" when the saved bitmask records one', () => {
+		const rawOnly = pageHtml('unverified', { rawFlags: 3 } as BuildManifest['blockingRequirements']);
+		expect(chips(rawOnly)).toEqual([
+			{ tone: 'negative', text: 'Rooms not unlocked' },
+			{ tone: 'negative', text: 'Not enough placement budget' }
+		]);
+		const unnamed = pageHtml('unverified', { ...noBlockers, rawFlags: 4 });
+		expect(chips(unnamed)).toEqual([{ tone: 'caution', text: 'Other requirement flags saved' }]);
+	});
 });
 
 describe('other surfaces', () => {

@@ -29,7 +29,9 @@ const REQUIREMENT_STATES: [string, unknown][] = [
 	['missing rooms', { ...noBlockers, missingRooms: true, rawFlags: 2 }],
 	['missing budgets', { ...noBlockers, missingBudgets: true, rawFlags: 1 }],
 	['faction mismatch', { ...noBlockers, factionMismatch: true, rawFlags: 32 }],
-	['everything', { missingBudgets: true, missingRooms: true, missingDecor: true, factionMismatch: true, rawFlags: 43 }]
+	['everything', { missingBudgets: true, missingRooms: true, missingDecor: true, factionMismatch: true, rawFlags: 43 }],
+	['rawFlags only', { rawFlags: 3 }],
+	['unnamed flag', { ...noBlockers, rawFlags: 4 }]
 ];
 
 describe('codeVerificationState', () => {
@@ -104,6 +106,34 @@ describe('savedRequirements', () => {
 
 	it('counts flags as saved when only rawFlags survived', () => {
 		expect(savedRequirements({ rawFlags: 0 }).saved).toBe(true);
+		expect(savedRequirements({ rawFlags: 0 }).notes).toEqual([{ key: 'none', label: 'No blockers saved', tone: 'neutral' }]);
+	});
+
+	it.each([
+		[1, ['missingBudgets']],
+		[2, ['missingRooms']],
+		[3, ['missingRooms', 'missingBudgets']],
+		[8, ['missingDecor', 'none']],
+		[32, ['factionMismatch']],
+		[43, ['factionMismatch', 'missingRooms', 'missingBudgets', 'missingDecor']]
+	])('reads blockers from rawFlags %i when the booleans are absent', (rawFlags, keys) => {
+		expect(savedRequirements({ rawFlags }).notes.map((note) => note.key)).toEqual(keys);
+	});
+
+	it('keeps a blocker that only rawFlags records', () => {
+		expect(savedRequirements({ ...noBlockers, rawFlags: 2 }).notes).toEqual([
+			{ key: 'missingRooms', label: 'Rooms not unlocked', tone: 'negative' }
+		]);
+	});
+
+	it.each([4, 16, 64, 4 + 8, -1, 1.5])('does not say "No blockers saved" for unnamed rawFlags %j', (rawFlags) => {
+		const notes = savedRequirements({ ...noBlockers, rawFlags }).notes;
+		expect(notes).toContainEqual({ key: 'other', label: 'Other requirement flags saved', tone: 'caution' });
+		expect(notes.map((note) => note.key)).not.toContain('none');
+	});
+
+	it('names the known flags alongside unnamed ones', () => {
+		expect(savedRequirements({ rawFlags: 2 + 4 }).notes.map((note) => note.key)).toEqual(['missingRooms', 'other']);
 	});
 });
 
