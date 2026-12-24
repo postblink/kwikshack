@@ -5,6 +5,7 @@
 	import LikeButton from '$lib/components/LikeButton.svelte';
 	import TagChips from '$lib/components/TagChips.svelte';
 	import { iconUrl } from '$lib/icon';
+	import { buildImportStatus } from '$lib/build-import-status';
 	import { pluralize } from '$lib/pluralize';
 	import { blueprintScopeLabel } from '$lib/types/manifest';
 
@@ -15,6 +16,11 @@
 
 	const typeLabel = $derived(typeLabels[String(b.blueprintType)] ?? b.blueprintType);
 	const buildKind = $derived(blueprintScopeLabel(b.blueprintScope) ?? typeLabel);
+	// Code verification and saved requirements are separate facts; see
+	// $lib/build-import-status.
+	const importStatus = $derived(
+		buildImportStatus({ codeStatus: b.codeStatus, blockingRequirements: b.manifest.blockingRequirements })
+	);
 	const tags = $derived.by(() => {
 		const value = (b as { tags?: unknown }).tags;
 		return Array.isArray(value) ? value.filter((tag): tag is string => typeof tag === 'string') : [];
@@ -100,6 +106,10 @@
 			<code>{b.shareCode}</code>
 		</div>
 		<CopyBlueprintButton shareCode={b.shareCode} buildTitle={b.title} />
+		<p class="code-status {importStatus.code.tone}" data-code-state={importStatus.code.state}>
+			<strong>{importStatus.code.label}.</strong>
+			{importStatus.code.description}
+		</p>
 		<p class="hint">Copy the blueprint, then paste it into WoW's Blueprint Import window.</p>
 	</section>
 
@@ -134,20 +144,17 @@
 		</section>
 	{/if}
 
-	{#if b.manifest.blockingRequirements}
-		<section>
-			<h2>Import requirements</h2>
+	<section data-requirements={importStatus.requirements.saved ? 'saved' : 'not-saved'}>
+		<h2>Saved requirements</h2>
+		<p class="reqs-note">{importStatus.requirements.description}</p>
+		{#if importStatus.requirements.notes.length > 0}
 			<ul class="reqs">
-				{#if b.manifest.blockingRequirements.factionMismatch}<li class="bad">Opposite faction house required</li>{/if}
-				{#if b.manifest.blockingRequirements.missingRooms}<li class="bad">Rooms not unlocked</li>{/if}
-				{#if b.manifest.blockingRequirements.missingBudgets}<li class="bad">Not enough placement budget</li>{/if}
-				{#if b.manifest.blockingRequirements.missingDecor}<li class="warn">Missing decor (can still import)</li>{/if}
-				{#if !b.manifest.blockingRequirements.missingRooms && !b.manifest.blockingRequirements.missingBudgets && !b.manifest.blockingRequirements.factionMismatch}
-					<li class="good">Importable</li>
-				{/if}
+				{#each importStatus.requirements.notes as note (note.key)}
+					<li class={note.tone}>{note.label}</li>
+				{/each}
 			</ul>
-		</section>
-	{/if}
+		{/if}
+	</section>
 
 	{#if structure.length > 0}
 		<section>
@@ -272,6 +279,21 @@
 		font-weight: 700;
 		letter-spacing: 0.055em;
 	}
+	.code-status {
+		width: 100%;
+		margin: 0;
+		color: var(--text-muted);
+		font-size: 0.85rem;
+	}
+	.code-status strong {
+		color: var(--warn);
+	}
+	.code-status.positive strong {
+		color: var(--ok);
+	}
+	.code-status.negative strong {
+		color: var(--bad);
+	}
 	.hint {
 		width: 100%;
 		margin: 0;
@@ -344,20 +366,26 @@
 		border-radius: 999px;
 		font-size: 0.9rem;
 	}
-	.reqs .bad {
+	.reqs .negative {
 		background: color-mix(in srgb, var(--bad) 14%, var(--surface));
 		border-color: color-mix(in srgb, var(--bad) 48%, var(--border));
 		color: var(--bad);
 	}
-	.reqs .warn {
+	.reqs .caution {
 		background: color-mix(in srgb, var(--warn) 14%, var(--surface));
 		border-color: color-mix(in srgb, var(--warn) 48%, var(--border));
 		color: var(--warn);
 	}
-	.reqs .good {
-		background: color-mix(in srgb, var(--ok) 14%, var(--surface));
-		border-color: color-mix(in srgb, var(--ok) 48%, var(--border));
-		color: var(--ok);
+	/* Saved flags are never styled as a success: only a verified code is. */
+	.reqs .neutral {
+		background: var(--surface-2);
+		border-color: var(--border);
+		color: var(--text-muted);
+	}
+	.reqs-note {
+		margin: 0 0 0.75rem;
+		color: var(--text-muted);
+		font-size: 0.85rem;
 	}
 	.structure {
 		list-style: none;
