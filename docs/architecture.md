@@ -206,6 +206,12 @@ question.
 Native builds keep their existing, accurate visitor-facing language:
 "Community submission" until a code is confirmed importable.
 
+A native build's saved requirement flags (`manifest.blockingRequirements`) are a
+fourth, separate fact. They were recorded with the submission and are shown as
+"Saved requirements" in neutral styling; they never imply the code imports.
+Only `code_status = 'active'` earns positive styling. Both displays derive from
+`web/src/lib/build-import-status.ts`.
+
 ### Identity model
 
 Full detail, including the Blizzard API findings and their limits, is in

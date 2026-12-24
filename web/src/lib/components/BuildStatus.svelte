@@ -1,31 +1,18 @@
 <script lang="ts">
+	import { codeVerification } from '$lib/build-import-status';
+
 	let { codeStatus }: { codeStatus: string } = $props();
 
-	const status = $derived.by(() => {
-		if (codeStatus === 'active') {
-			return {
-				label: 'Verified',
-				description: 'This blueprint code was confirmed importable in-game.',
-				kind: 'verified'
-			};
-		}
-		if (codeStatus === 'expired') {
-			return {
-				label: 'Code unavailable',
-				description: 'The build is still browsable, but its blueprint code is no longer available to import.',
-				kind: 'expired'
-			};
-		}
-		return {
-			label: 'Community submission',
-			description: 'Build details were submitted by the community. KwikShack has not confirmed that the blueprint code is still importable.',
-			kind: 'community'
-		};
-	});
+	const status = $derived(codeVerification(codeStatus));
 </script>
 
-<span class="status" class:verified={status.kind === 'verified'} class:expired={status.kind === 'expired'}>
-	<span class="label">{status.label}</span>
+<span
+	class="status"
+	class:verified={status.state === 'verified'}
+	class:expired={status.state === 'unavailable'}
+	data-code-state={status.state}
+>
+	<span class="label">{status.badge}</span>
 	<button class="info" type="button" aria-label={status.description}>
 		<span aria-hidden="true">i</span>
 		<span class="tooltip" role="tooltip">{status.description}</span>
