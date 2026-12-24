@@ -32,6 +32,24 @@ const compactManifest: BuildManifest = {
 	blockingRequirements: null
 };
 
+/** The raw `last_verified_at` column (epoch seconds), bypassing every read path. */
+function storedVerifiedAt(shareCode: string): number | null {
+	const sqlite = new Database(testDatabase.path);
+	const row = sqlite.prepare('SELECT last_verified_at FROM builds WHERE share_code = ?').get(shareCode) as
+		| { last_verified_at: number | null }
+		| undefined;
+	sqlite.close();
+	if (!row) throw new Error(`no build with share code ${shareCode}`);
+	return row.last_verified_at;
+}
+
+/** Put a row into a stored state no write path in this module produces. */
+function setStoredVerification(shareCode: string, codeStatus: string, verifiedAt: number | null): void {
+	const sqlite = new Database(testDatabase.path);
+	sqlite.prepare('UPDATE builds SET code_status = ?, last_verified_at = ? WHERE share_code = ?').run(codeStatus, verifiedAt, shareCode);
+	sqlite.close();
+}
+
 beforeAll(() => {
 	// Build the schema from the real migrations rather than restating it here.
 	// A hand-written copy of the schema in tests is the same drift mechanism that
@@ -239,13 +257,95 @@ describe('createBuild and listBuilds', () => {
 		});
 
 		expect(second.id).toBe(first.id);
-		expect(second.lastVerifiedAt).toBeInstanceOf(Date);
+		// An overwrite is a resubmission, not a verification.
+		expect(second.codeStatus).toBe('unverified');
+		expect(second.lastVerifiedAt).toBeNull();
+		expect(storedVerifiedAt('upsert-code')).toBeNull();
 
 		const listed = listBuilds({ q: 'Upsert' });
 		expect(listed).toHaveLength(1);
 		expect(listed[0].id).toBe(first.id);
 		expect(listed[0].title).toBe('Upsert Second');
 		expect(listed[0].blueprintType).toBe('Interior');
+	});
+
+	it('leaves last_verified_at null when a build is submitted', () => {
+		const record = createBuild({
+			shareCode: 'unverified-submission',
+			title: 'Unverified Submission',
+			blueprintType: 'House',
+			faction: null,
+			manifest: { ...compactManifest, shareCode: 'unverified-submission' }
+		});
+
+		expect(record.codeStatus).toBe('unverified');
+		expect(record.lastVerifiedAt).toBeNull();
+		// The stored column, not just the record built from it.
+		expect(storedVerifiedAt('unverified-submission')).toBeNull();
+	});
+
+	it('clears a verified date when an overwrite resets the code to unverified', () => {
+		const first = createBuild({
+			shareCode: 'verified-then-overwritten',
+			title: 'Verified Then Overwritten',
+			blueprintType: 'House',
+			faction: null,
+			manifest: { ...compactManifest, shareCode: 'verified-then-overwritten' }
+		});
+		setStoredVerification('verified-then-overwritten', 'active', 1_800_000_000);
+		expect(getBuild(first.id)?.lastVerifiedAt).toEqual(new Date(1_800_000_000 * 1000));
+
+		const second = createBuild({
+			shareCode: 'verified-then-overwritten',
+			title: 'Verified Then Overwritten',
+			blueprintType: 'House',
+			faction: null,
+			manifest: { ...compactManifest, shareCode: 'verified-then-overwritten' },
+			overwriteExisting: true
+		});
+
+		expect(second.codeStatus).toBe('unverified');
+		expect(second.lastVerifiedAt).toBeNull();
+		expect(storedVerifiedAt('verified-then-overwritten')).toBeNull();
+	});
+
+	it('reports a verified date only for a build whose code is verified', () => {
+		const legacy = createBuild({
+			shareCode: 'legacy-stamped',
+			title: 'Verified Date Legacy',
+			blueprintType: 'House',
+			faction: null,
+			manifest: { ...compactManifest, shareCode: 'legacy-stamped' }
+		});
+		const expired = createBuild({
+			shareCode: 'expired-stamped',
+			title: 'Verified Date Expired',
+			blueprintType: 'House',
+			faction: null,
+			manifest: { ...compactManifest, shareCode: 'expired-stamped' }
+		});
+		const verified = createBuild({
+			shareCode: 'verified-stamped',
+			title: 'Verified Date Active',
+			blueprintType: 'House',
+			faction: null,
+			manifest: { ...compactManifest, shareCode: 'verified-stamped' }
+		});
+		// Rows as the old createBuild left them: a timestamp beside a code nobody
+		// verified. The stored value is deliberately left in place.
+		setStoredVerification('legacy-stamped', 'unverified', 1_800_000_000);
+		setStoredVerification('expired-stamped', 'expired', 1_800_000_000);
+		setStoredVerification('verified-stamped', 'active', 1_800_000_000);
+
+		expect(storedVerifiedAt('legacy-stamped')).toBe(1_800_000_000);
+		expect(getBuild(legacy.id)?.lastVerifiedAt).toBeNull();
+		expect(getBuild(expired.id)?.lastVerifiedAt).toBeNull();
+		expect(getBuild(verified.id)?.lastVerifiedAt).toEqual(new Date(1_800_000_000 * 1000));
+
+		const listed = new Map(listBuilds({ q: 'Verified Date' }).map((build) => [build.title, build.lastVerifiedAt]));
+		expect(listed.get('Verified Date Legacy')).toBeNull();
+		expect(listed.get('Verified Date Expired')).toBeNull();
+		expect(listed.get('Verified Date Active')).toEqual(new Date(1_800_000_000 * 1000));
 	});
 
 	it('does not let the default public create path overwrite an existing share code', () => {
