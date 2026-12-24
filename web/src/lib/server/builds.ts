@@ -16,6 +16,7 @@ export interface BuildRecord {
 	authorName: string | null;
 	manifest: BuildManifest;
 	placementData: PlacementData | null;
+	/** When the share code was confirmed importable. Always null unless `codeStatus` is `active`. */
 	lastVerifiedAt: Date | null;
 	createdAt: Date;
 	likeCount: number;
@@ -172,7 +173,9 @@ export function createBuild(input: {
 			authorId,
 			manifest: input.manifest,
 			placementData: input.placementData ?? null,
-			lastVerifiedAt: new Date()
+			// A submission is not a verification. Nothing here confirmed the code
+			// imports, so there is no verified date to record.
+			lastVerifiedAt: null
 		});
 	if (input.overwriteExisting) {
 		insert.onConflictDoUpdate({
@@ -187,7 +190,9 @@ export function createBuild(input: {
 				authorId,
 				manifest: input.manifest,
 				placementData: input.placementData ?? null,
-				lastVerifiedAt: new Date(),
+				// The overwrite resets code_status to unverified, so any earlier
+				// verified date no longer describes this row.
+				lastVerifiedAt: null,
 				updatedAt: new Date()
 			}
 		}).run();
@@ -331,6 +336,19 @@ export function getBuildByCode(shareCode: string): BuildRecord | null {
 	return row ? withPrimaryScreenshots(withLikeState([toBuildRecord(row.build, row.author)]))[0] : null;
 }
 
+/**
+ * The verified date a build may report, given its stored `code_status`.
+ *
+ * Only `active` is a confirmation that the share code imports. `createBuild`
+ * used to stamp `last_verified_at` on every submission, so rows written before
+ * that was fixed carry a timestamp nobody verified. Every read goes through
+ * here, so those rows never surface a verified date — on a page or in the API —
+ * whether or not the stored values are ever corrected.
+ */
+export function verifiedAtForCodeStatus(codeStatus: string, lastVerifiedAt: Date | null): Date | null {
+	return codeStatus === 'active' ? lastVerifiedAt : null;
+}
+
 function toBuildRecord(b: typeof builds.$inferSelect, authorName: string | null): BuildRecord {
 	return {
 		id: b.id,
@@ -344,7 +362,7 @@ function toBuildRecord(b: typeof builds.$inferSelect, authorName: string | null)
 		authorName,
 		manifest: b.manifest as unknown as BuildManifest,
 		placementData: b.placementData as unknown as PlacementData | null,
-		lastVerifiedAt: b.lastVerifiedAt,
+		lastVerifiedAt: verifiedAtForCodeStatus(b.codeStatus, b.lastVerifiedAt),
 		createdAt: b.createdAt,
 		likeCount: 0,
 		liked: false,

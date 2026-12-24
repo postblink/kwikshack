@@ -140,6 +140,7 @@ Build
 ├── id: UUID
 ├── shareCode: string (the importable code — canonical identifier, subject to rot)
 ├── codeStatus: "active" | "expired" | "unverified"
+├── lastVerifiedAt: datetime | null (reported only while codeStatus is "active")
 ├── blueprintType: "House" | "Interior" | "Exterior" | "Room"
 ├── faction: "Alliance" | "Horde" | null (neutral/room)
 ├── createdAt: datetime

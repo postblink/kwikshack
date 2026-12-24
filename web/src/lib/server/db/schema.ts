@@ -52,6 +52,9 @@ export const builds = sqliteTable(
 		// Last time this share code was verified as still importable (code-rot
 		// plumbing). null = never verified. Full expiry detection lives in the
 		// in-game addon; this column only records the timestamp.
+		// Written only alongside code_status = 'active'. Submission does not set
+		// it. Rows from before that rule may hold a submission timestamp, so read
+		// it through verifiedAtForCodeStatus (builds.ts), never directly.
 		lastVerifiedAt: integer('last_verified_at', { mode: 'timestamp' }),
 		createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
 		updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date())
